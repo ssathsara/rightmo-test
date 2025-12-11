@@ -1,0 +1,79 @@
+stages:
+  - lint
+  - test
+  - deploy
+
+variables:
+  NODE_VERSION: "20"
+  PHP_VERSION: "8.2"
+  APP_PATH: "/var/www/Temp-backend"
+
+# ----------------------------
+# Lint stage
+# ----------------------------
+lint:
+  stage: lint
+  image: node:20
+  before_script:
+    - npm install
+  script:
+    - find . -type f -name "*.php" -not -path "./vendor/*" -exec php -l {} \;
+    - phpcs --standard=PSR12 app/ routes/ database/ tests/
+    - npx eslint resources/js/ --ext .js,.vue
+  only:
+    - branches
+
+# ----------------------------
+# Test stage
+# ----------------------------
+test:laravel-vue:
+  stage: test
+  image: node:20
+  services:
+    - name: mysql:8
+      alias: mysql
+      command: ["--default-authentication-plugin=mysql_native_password"]
+  before_script:
+    - apt-get update && apt-get install -y php-cli php-mbstring php-bcmath php-xml unzip curl
+    - curl -sS https://getcomposer.org/installer | php
+    - php composer.phar install
+    - npm install
+    - cp .env.gitlab-ci-dev .env
+    - php artisan key:generate
+    - php artisan config:cache
+    - php artisan route:cache
+    - php artisan migrate --force
+  script:
+    - php artisan test
+    - npx vitest run --coverage
+  only:
+    - branches
+
+# ----------------------------
+# Deploy stage
+# ----------------------------
+deploy:aws:
+  stage: deploy
+  image: ubuntu:22.04
+  before_script:
+    - apt-get update && apt-get install -y openssh-client rsync
+    - mkdir -p ~/.ssh
+    - echo "$AWS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -H $AWS_HOST >> ~/.ssh/known_hosts
+  script:
+    # Sync project files to EC2
+    - rsync -avz --exclude=".git*" --exclude="node_modules" --exclude="vendor" ./ $AWS_USER@$AWS_HOST:$APP_PATH
+    # Run commands on EC2 to build & optimize
+    - ssh $AWS_USER@$AWS_HOST << 'EOF'
+        cd $APP_PATH
+        composer install --no-dev --optimize-autoloader
+        npm install
+        npm run build
+        php artisan migrate --force
+        php artisan config:cache
+        php artisan route:cache
+        php artisan optimize
+      EOF
+  only:
+    - main
