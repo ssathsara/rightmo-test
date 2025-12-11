@@ -44,8 +44,7 @@ class AuthenticateController extends Controller
     {
         Auth::logout();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        JWTAuth::invalidate(JWTAuth::getToken());
 
         return redirect()->route('home');
     }

@@ -54,7 +54,7 @@ const search = () => {
       <div class="mb-6">
         <!-- heading -->
         <div class="flex items-center justify-between mb-4">
-          <Title>Your latest products</Title>
+          <Title>All Products</Title>
         </div>
 
         <!-- Search, Sort, Category -->
